@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NETCONTROL LITE — Admin Dashboard</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: #0f172a; color: #f8fafc; padding: 20px; }
+    .container { max-width: 1050px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid #334155; }
+    h1 { font-size: 20px; color: #38bdf8; }
+    .conn-bar { display: flex; flex-wrap: wrap; gap: 8px; background: #1e293b; padding: 12px; border-radius: 12px; border: 1px solid #334155; margin-bottom: 20px; }
+    input, select, button { padding: 9px 12px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; font-size: 13.5px; }
+    button { cursor: pointer; font-weight: 600; border: none; transition: 0.15s; }
+    .btn-primary { background: #0284c7; color: #fff; }
+    .btn-primary:hover { background: #0369a1; }
+    .btn-lunas { background: #22c55e; color: #052e16; padding: 6px 12px; font-size: 12.5px; }
+    .btn-lunas:hover { background: #16a34a; color: #fff; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .stat-card { background: #1e293b; padding: 14px; border-radius: 12px; border: 1px solid #334155; }
+    .stat-card span { font-size: 12px; color: #94a3b8; }
+    .stat-card h2 { font-size: 24px; margin-top: 4px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+    .toolbar input { flex: 1; min-width: 200px; }
+    table { width: 100%; border-collapse: collapse; background: #1e293b; border-radius: 12px; overflow: hidden; border: 1px solid #334155; }
+    th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid #334155; font-size: 13.5px; }
+    th { background: #0f172a; color: #94a3b8; font-weight: 600; }
+    .pill { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; display: inline-block; }
+    .LUNAS { background: #22c55e25; color: #4ade80; }
+    .BELUM { background: #eab30825; color: #facc15; }
+    .ISOLIR { background: #ef444425; color: #f87171; }
+    .msg { padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 13px; display: none; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>NETCONTROL LITE — Dashboard Tagihan</h1>
+      <small style="color:#94a3b8">Terhubung langsung ke MikroTik RB450Gx4 (REST API)</small>
+    </div>
+  </header>
+
+  <div class="conn-bar">
+    <input type="text" id="host" value="http://192.168.88.1" placeholder="IP MikroTik (misal http://192.168.88.1)">
+    <input type="text" id="user" value="admin" placeholder="Username WinBox">
+    <input type="password" id="pass" placeholder="Password WinBox">
+    <button class="btn-primary" onclick="loadAllData()">Hubungkan & Muat Data</button>
+  </div>
+
+  <div id="alertBox" class="msg"></div>
+
+  <div class="stats">
+    <div class="stat-card"><span>Total Pelanggan</span><h2 id="stTotal">0</h2></div>
+    <div class="stat-card"><span>Lunas</span><h2 id="stLunas" style="color:#4ade80">0</h2></div>
+    <div class="stat-card"><span>Belum Bayar</span><h2 id="stBelum" style="color:#facc15">0</h2></div>
+    <div class="stat-card"><span>Terisolir</span><h2 id="stIsolir" style="color:#f87171">0</h2></div>
+  </div>
+
+  <div class="toolbar">
+    <input type="text" id="search" placeholder="Cari nama pelanggan atau username..." onkeyup="renderTable()">
+    <select id="filterStatus" onchange="renderTable()">
+      <option value="ALL">Semua Status</option>
+      <option value="ISOLIR">Terisolir (ISOLIR)</option>
+      <option value="BELUM">Belum Bayar (BELUM)</option>
+      <option value="LUNAS">Sudah Lunas (LUNAS)</option>
+    </select>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Tipe</th>
+        <th>Akun / IP</th>
+        <th>Nama Pelanggan</th>
+        <th>Paket Asli</th>
+        <th>Jatuh Tempo</th>
+        <th>Status</th>
+        <th>Aksi</th>
+      </tr>
+    </thead>
+    <tbody id="tbody">
+      <tr><td colspan="7" style="text-align:center;color:#94a3b8">Masukkan IP & login MikroTik di atas, lalu klik "Hubungkan & Muat Data".</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<script>
+let customers = [];
+
+function showMsg(text, isErr = false) {
+  const box = document.getElementById('alertBox');
+  box.style.display = 'block';
+  box.style.background = isErr ? '#ef444430' : '#22c55e30';
+  box.style.color = isErr ? '#fca5a5' : '#86efac';
+  box.textContent = text;
+}
+
+function getHeaders() {
+  const u = document.getElementById('user').value;
+  const p = document.getElementById('pass').value;
+  return {
+    'Authorization': 'Basic ' + btoa(u + ':' + p),
+    'Content-Type': 'application/json'
+  };
+}
+
+function baseUrl() {
+  return document.getElementById('host').value.replace(/\/$/, '') + '/rest';
+}
+
+function parseComment(comm) {
+  if (!comm || !comm.includes('|')) return null;
+  const parts = comm.split('|');
+  if (parts.length < 3) return null;
+  return {
+    origProf: parts[0],
+    dueDate: parts[1],
+    status: parts[2],
+    custName: parts[3] || '-'
+  };
+}
+
+async function loadAllData() {
+  customers = [];
+  try {
+    // 1. Ambil PPPoE Secret
+    const rPpp = await fetch(baseUrl() + '/ppp/secret', { headers: getHeaders() });
+    if (!rPpp.ok) throw new Error('Gagal terhubung ke RouterOS API. Cek IP/User/Password atau akses jaringan.');
+    const dPpp = await rPpp.json();
+    dPpp.forEach(item => {
+      const meta = parseComment(item.comment);
+      if (meta) customers.push({ type: 'PPPoE', id: item['.id'], account: item.name, currentProf: item.profile, ...meta });
+    });
+
+    // 2. Ambil Hotspot User
+    const rHs = await fetch(baseUrl() + '/ip/hotspot/user', { headers: getHeaders() });
+    if (rHs.ok) {
+      const dHs = await rHs.json();
+      dHs.forEach(item => {
+        const meta = parseComment(item.comment);
+        if (meta) customers.push({ type: 'Hotspot', id: item['.id'], account: item.name, currentProf: item.profile, ...meta });
+      });
+    }
+
+    // 3. Ambil DHCP / Static Lease
+    const rDhcp = await fetch(baseUrl() + '/ip/dhcp-server/lease', { headers: getHeaders() });
+    if (rDhcp.ok) {
+      const dDhcp = await rDhcp.json();
+      dDhcp.forEach(item => {
+        const meta = parseComment(item.comment);
+        if (meta) customers.push({ type: 'Static/DHCP', id: item['.id'], account: item.address, currentProf: 'STATIC', ...meta });
+      });
+    }
+
+    updateStats();
+    renderTable();
+    showMsg('Berhasil memuat ' + customers.length + ' data pelanggan dari RB450Gx4.');
+  } catch (err) {
+    showMsg(err.message, true);
+  }
+}
+
+function updateStats() {
+  document.getElementById('stTotal').textContent = customers.length;
+  document.getElementById('stLunas').textContent = customers.filter(c => c.status === 'LUNAS').length;
+  document.getElementById('stBelum').textContent = customers.filter(c => c.status === 'BELUM').length;
+  document.getElementById('stIsolir').textContent = customers.filter(c => c.status === 'ISOLIR').length;
+}
+
+function renderTable() {
+  const q = document.getElementById('search').value.toLowerCase();
+  const f = document.getElementById('filterStatus').value;
+  const tbody = document.getElementById('tbody');
+
+  const filtered = customers.filter(c => {
+    const matchText = c.custName.toLowerCase().includes(q) || c.account.toLowerCase().includes(q);
+    const matchStat = (f === 'ALL') || (c.status === f);
+    return matchText && matchStat;
+  });
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#94a3b8">Tidak ada data pelanggan yang cocok.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = filtered.map((c, idx) => `
+    <tr>
+      <td>${c.type}</td>
+      <td><b>${c.account}</b></td>
+      <td>${c.custName}</td>
+      <td>${c.origProf}</td>
+      <td>${c.dueDate}</td>
+      <td><span class="pill ${c.status}">${c.status}</span></td>
+      <td>
+        ${c.status !== 'LUNAS'
+          ? `<button class="btn-lunas" onclick="setLunas('${c.type}', '${c.id}', '${c.account}', '${c.origProf}', '${c.dueDate}', '${c.custName}')">Tandai LUNAS</button>`
+          : '<span style="color:#64748b;font-size:12px">Aktif</span>'}
+      </td>
+    </tr>
+  `).join('');
+}
+
+async function setLunas(type, id, account, origProf, dueDate, custName) {
+  if (!confirm(`Konfirmasi pelunasan untuk ${custName} (${account}) dan aktifkan paket ${origProf}?`)) return;
+  const newComment = `${origProf}|${dueDate}|LUNAS|${custName}`;
+
+  try {
+    if (type === 'PPPoE') {
+      await fetch(`${baseUrl()}/ppp/secret/${id}`, {
+        method: 'PATCH',
+        headers: getHeaders(),
+        body: JSON.stringify({ profile: origProf, comment: newComment })
+      });
+      // Kick sesi aktif agar langsung reconnect dengan profil normal
+      const actRes = await fetch(`${baseUrl()}/ppp/active?name=${encodeURIComponent(account)}`, { headers: getHeaders() });
+      const actList = await actRes.json();
+      for (const s of actList) {
+        await fetch(`${baseUrl()}/ppp/active/${s['.id']}`, { method: 'DELETE', headers: getHeaders() });
+      }
+    } else if (type === 'Hotspot') {
+      await fetch(`${baseUrl()}/ip/hotspot/user/${id}`, {
+        method: 'PATCH',
+        headers: getHeaders(),
+        body: JSON.stringify({ profile: origProf, comment: newComment })
+      });
+      const actRes = await fetch(`${baseUrl()}/ip/hotspot/active?user=${encodeURIComponent(account)}`, { headers: getHeaders() });
+      const actList = await actRes.json();
+      for (const s of actList) {
+        await fetch(`${baseUrl()}/ip/hotspot/active/${s['.id']}`, { method: 'DELETE', headers: getHeaders() });
+      }
+    } else if (type === 'Static/DHCP') {
+      await fetch(`${baseUrl()}/ip/dhcp-server/lease/${id}`, {
+        method: 'PATCH',
+        headers: getHeaders(),
+        body: JSON.stringify({ comment: newComment })
+      });
+      const alRes = await fetch(`${baseUrl()}/ip/firewall/address-list?list=NETCONTROL_ISOLIR&address=${encodeURIComponent(account)}`, { headers: getHeaders() });
+      const alList = await alRes.json();
+      for (const a of alList) {
+        await fetch(`${baseUrl()}/ip/firewall/address-list/${a['.id']}`, { method: 'DELETE', headers: getHeaders() });
+      }
+    }
+
+    showMsg(`Berhasil! ${custName} (${account}) sudah LUNAS dan internet langsung aktif.`);
+    loadAllData();
+  } catch (err) {
+    showMsg('Gagal memproses pelunasan: ' + err.message, true);
+  }
+}
+</script>
+</body>
+</html>
